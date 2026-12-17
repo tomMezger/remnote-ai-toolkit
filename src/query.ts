@@ -62,18 +62,20 @@ export class Queries {
     const {scope = 'tree', view = 'questions'} = args;
     const fields = args.fields ?? (view === 'issues' ? ['id','text','order'] : ['id','text']);
     const check = view === 'issues' || fields.includes('order');
-    if (check && scope === 'children') throw new Error('Use self or tree for order checks.');
+    const prompts = view === 'prompts' || fields.includes('basis');
     const flags = {
-      marks:check || !!args.tag || !!args.mark || fields.some(f => f === 'tags' || f === 'marks'),
-      cards:check || !!args.study || view !== 'rows' || fields.some(f => ['study','cards','history'].includes(f)),
+      marks:check || prompts || !!args.tag || !!args.mark || fields.some(f => f === 'tags' || f === 'marks'),
+      cards:check || prompts || !!args.study || view !== 'rows' || fields.some(f => ['study','cards','history'].includes(f)),
       full:check || fields.some(f => ['document','direction','signature'].includes(f))
     };
-    const tree = await inspect(channel, root, check && scope === 'self' ? 'tree' : scope, flags);
+    const tree = await inspect(channel, root, check || prompts ? 'tree' : scope, flags);
     const candidates = scope === 'self' ? [tree.one(root)] :
       scope === 'children' ? tree.children(root) : tree.walk(root);
     const output: Record<string,unknown>[] = [];
     for (const row of candidates) {
-      if (view !== 'rows' && !row.cards?.length) continue;
+      const basis = row.cards?.length ? 'card' : prompts && tree.children(row.id).some(c => c.marks?.item)
+        ? 'answer-lines-only' : null;
+      if (view !== 'rows' && !row.cards?.length && !(view === 'prompts' && basis)) continue;
       if (args.contains && !row.text.toLowerCase().includes(args.contains.toLowerCase())) continue;
       if (args.tag && !row.marks?.tags.some(t => t.id === args.tag || t.name.toLowerCase() === args.tag!.toLowerCase())) continue;
       const mark = args.mark;
@@ -88,6 +90,7 @@ export class Queries {
           case 'cards': case 'history':
             values[field] = row.cards!.map(c => progress(c,field === 'history')); break;
           case 'study': values.study = study(row.cards!); break;
+          case 'basis': values.basis = basis; break;
           case 'path': values.path = tree.path(row); break;
           case 'marks': values.marks = {...row.marks, legacy:legacy(row)}; break;
           case 'tags': values.tags = row.marks!.tags; break;

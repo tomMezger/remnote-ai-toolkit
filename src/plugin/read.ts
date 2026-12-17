@@ -64,6 +64,8 @@ export async function read(plugin: RNPlugin, spec: ReadSpec): Promise<{rows: Row
     const simple = value.map(v => {
       if (typeof v === 'string') return v;
       if (v?.i === 'm' && typeof v.text === 'string') return v.text;
+      if (v?.i === 'i') return '[Image]';
+      if (v?.i === 'a') return '[Audio]';
       if (v?.i === 'x' && typeof v.text === 'string') {
         const delimiter = v.block ? '$$' : '$';
         return delimiter + v.text + delimiter;
@@ -94,22 +96,23 @@ export async function read(plugin: RNPlugin, spec: ReadSpec): Promise<{rows: Row
   }
   const rows = await mapLimited(items, 10, async (rem): Promise<Row> => {
     const check = spec.scope === 'tree' || (spec.scope === 'children' && rem === root);
-    const [text, back, marks, cards, childIds, document, direction, signature] = await Promise.all([
+    const [text, back, marks, cards, childIds, document, direction, type] = await Promise.all([
       render(rem._id,rem.text), rem.backText ? render(rem._id,rem.backText) : undefined,
       spec.marks ? markers(rem) : undefined,
       spec.cards ? rem.getCards().then(cards => Promise.all(cards.map(c => cardData(c,spec.full)))) : undefined,
       children(rem).then(rs => rs.map(r => r._id)),
       spec.full ? rem.isDocument() : undefined,
       spec.full ? rem.getPracticeDirection() : undefined,
-      spec.full ? hash([rem.type, rem.text, rem.backText]) : undefined
+      rem.type ?? rem.getType()
     ]);
+    const signature = spec.full ? await hash([type,rem.text,rem.backText]) : undefined;
     if (check) {
       const set = groups.get(rem._id) ?? new Set();
       if (set.size !== childIds.length || childIds.some(id => !set.has(id))) {
         throw new Error('Incomplete or changing hierarchy. Wait for sync and read again.');
       }
     }
-    return {id: rem._id, parent: rem.parent, type: rem.type, text, back, marks, cards,
+    return {id: rem._id, parent: rem.parent, type, text, back, marks, cards,
       partialText:partial.has(rem._id) || marks?.tags.some(t => partial.has(t.id)) || undefined,
       children: childIds, document, direction, signature};
   });

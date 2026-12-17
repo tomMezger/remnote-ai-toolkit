@@ -148,9 +148,11 @@ export async function preview(channel: Channel, input: Action) {
     before, after, steps, confirmed:0, stamps:stamps(tree,parents,steps), insert
   };
   const writes = steps.length + Number(!!insert);
-  if (writes) persist(j);
-  return {plan:writes ? j.plan : null, action, writes, checked, ordered, notApplicable,
-    changedParents: writes ? parents.length : 0, skipped, before, after:insert ? undefined : after,
+  const executable = writes > 0 && !input.dryRun;
+  if (executable) persist(j);
+  return {plan:executable ? j.plan : null, action, writes, checked, ordered, notApplicable,
+    changedParents: writes ? parents.length : 0, skipped,
+    before:input.compact ? undefined : before, after:insert || input.compact ? undefined : after,
     insert: insert ? {parent,index:insert.index,entry} : undefined,
     moves:steps.map(s => ({id:s.id, parent:s.to, index:s.index}))};
 }
@@ -285,7 +287,7 @@ export async function undo(channel:Channel, plan:string, park?:string) {
   if (current.completed === 0) {
     j.phase = 'restored';
     persist(j);
-    return {plan, state:'original', alreadyRestored:true};
+    return {...await verify(channel,plan), alreadyRestored:true};
   }
   if (j.phase === 'restored') throw new Error('Order changed after a completed restore.');
   const gap = current.completed - j.confirmed;

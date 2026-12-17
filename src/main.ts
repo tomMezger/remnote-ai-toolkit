@@ -40,7 +40,7 @@ try {
   else if (method === '--version') console.log(VERSION);
   else if (method === '--help' || method === 'help') console.log(
     'RemNote AI Toolkit ' + VERSION + '\n' +
-    '  setup | start | stop | serve | status | pair CODE | mcp [--read-only]\n' +
+    '  setup | start | stop | serve | status | pair CODE | reload | mcp [--read-only]\n' +
     '  query JSON [--all] | preview JSON | apply PLAN | verify PLAN | undo PLAN\n' +
     '  report ROOT_ID|--example NEW_FILE.html\n' +
     '  Pass JSON as a single argument, - for stdin, or @filename.\n' +

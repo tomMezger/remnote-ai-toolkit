@@ -7,6 +7,37 @@ const {preview, apply, verify, undo} = await import('../build/modules/plans.js')
 
 const sort = {action:'sort', root:'doc'};
 
+test('compact non-executable previews report the same moves and skips without a receipt',async () => {
+  const c = fixture();
+  const full = await preview(c,sort);
+  const dry = await preview(c,{...sort,dryRun:true,compact:true});
+  assert.equal(dry.plan,null);
+  assert.deepEqual(dry.moves,full.moves);
+  assert.deepEqual(dry.skipped,full.skipped);
+  assert.equal(dry.before,undefined);
+  assert.equal(dry.after,undefined);
+  assert.equal(c.writes,0);
+});
+
+test('delayed card generation re-reads only the new ID and never creates twice',async () => {
+  const c = fixture();
+  const call = c.call;
+  let delayed = false;
+  c.call = async msg => {
+    const response = await call(msg);
+    if (!delayed && msg.kind === 'read' && msg.spec.id === 'added1') {
+      delayed = true;
+      response.rows[0].cards = [];
+    }
+    return response;
+  };
+  const p = await preview(c,{action:'insert',parent:'doc',position:'first',entry:{kind:'card',text:'Question',back:'Answer'}});
+  const r = await apply(c,p.plan);
+  assert.equal(r.intact,true);
+  assert.equal(delayed,true);
+  assert.equal(c.writes,1);
+});
+
 test('a preview writes nothing to the KB and separates ordered, ordinary and ambiguous questions',async () => {
   const c = fixture(), p = await preview(c,sort);
   assert.equal(p.checked,4);

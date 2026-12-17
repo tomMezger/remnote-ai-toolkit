@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const id = z.string().regex(/^[A-Za-z0-9_-]+$/, 'Pass a single raw Rem ID, without a URL.');
 const field = z.enum(['id','parent','children','text','back','path','document','direction',
-  'type','tags','marks','study','cards','history','order','signature']);
+  'type','tags','marks','study','cards','history','order','signature','basis']);
 const groups = z.array(z.array(z.string().trim().min(1)).min(1)).optional()
   .describe('Priority groups of literal detail prefixes. Longest match wins. Unmatched details come last.');
 const page = z.number().int().positive().max(500).optional();
@@ -21,7 +21,7 @@ export type Entry = z.infer<typeof entry>;
 export type Position = z.infer<typeof place>;
 export const queryInput = z.strictObject({
   root:id.optional(), scope:z.enum(['self','children','tree']).optional(),
-  view:z.enum(['questions','rows','issues']).optional(),
+  view:z.enum(['questions','prompts','rows','issues']).optional(),
   study:z.enum(['reviewed','new','mixed','unknown']).optional(),
   tag:z.string().min(1).optional().describe('Direct tag name or ID.'),
   mark:z.enum(['extra','legacy','answer','list','disabled','multipleChoice','typeAnswer','autoSort']).optional(),
@@ -33,7 +33,9 @@ export const actionInput = z.strictObject({
   action:z.enum(['sort','move','insert']),
   root:id.optional().describe('Document, section or individual question to sort.'),
   ids:z.array(id).min(1).optional().describe('Siblings to move in the specified order, or questions to include when sorting.'),
-  parent:id.optional(), position:place.optional(), entry:entry.optional(), groups
+  parent:id.optional(), position:place.optional(), entry:entry.optional(), groups,
+  dryRun:z.boolean().optional().describe('Return a non-executable preview with no local receipt.'),
+  compact:z.boolean().optional().describe('Return moves and skips without repeating full sibling lists.')
 });
 export type Action = z.infer<typeof actionInput>;
 export const receiptInput = z.strictObject({plan:z.string().uuid()});

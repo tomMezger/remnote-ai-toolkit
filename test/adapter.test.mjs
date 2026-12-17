@@ -84,6 +84,27 @@ test('lazy children, same-name tags and active details stay distinct',async () =
   }
 });
 
+test('a lazily populated type is resolved before deciding if a Rem is a portal',async () => {
+  const {plugin,q} = notebook();
+  q.type = undefined;
+  q.getType = async () => 6;
+  const [row] = (await read(plugin,{...spec,id:'q',scope:'self'})).rows;
+  assert.equal(row.type,6);
+});
+
+test('display text includes math without leaking media URLs and flags unsupported content',async () => {
+  const {plugin,q} = notebook();
+  q.text = [{i:'m',text:'Area '},{i:'x',text:'s^2'},{i:'i',url:'https://example.invalid'}];
+  const first = (await read(plugin,{...spec,id:'q',scope:'self'})).rows[0];
+  assert.equal(first.text,'Area $s^2$[Image]');
+  assert.equal(first.partialText,undefined);
+  q.text.push({i:'unknown'});
+  plugin.richText.toMarkdown = async () => {throw new Error('Rejected');};
+  const second = (await read(plugin,{...spec,id:'q',scope:'self'})).rows[0];
+  assert.equal(second.partialText,true);
+  assert.notEqual(first.signature,second.signature);
+});
+
 test('hidden history changes affect verification without revealing plugin data',async () => {
   const {plugin,q} = notebook();
   const rep = {date:1700000000000,score:1,pluginData:{sequence:1}};

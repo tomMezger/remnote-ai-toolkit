@@ -5,6 +5,27 @@ import { Queries, inspect } from '../build/modules/query.js';
 import { progress, study } from '../build/modules/domain.js';
 import { actionInput, queryInput, validateAction } from '../build/modules/input.js';
 
+test('outline prompts can have answer items without a generated card',async () => {
+  const c = fixture(), q = new Queries();
+  c.tree.one('two').cards = [];
+  const args = {root:'doc',scope:'children',fields:['id','basis','study']};
+  const prompts = await q.run(c,{...args,view:'prompts'});
+  assert.deepEqual(prompts.rows[1],{id:'two',basis:'answer-lines-only',study:'unknown'});
+  assert.equal((await q.run(c,args)).total,3);
+  assert.equal(prompts.total,4);
+});
+
+test('a missing history only suggests new when due time matches creation', () => {
+  const card = {...flashcard('q'),history:undefined};
+  assert.equal(study([card]),'unknown');
+  const initial = {...card,next:card.createdAt};
+  assert.equal(study([initial]),'new');
+  assert.equal(progress(initial).inferredFromInitialSchedule,true);
+  assert.equal(progress(initial).repetitions,null);
+  assert.equal(study([initial,flashcard('reviewed',[{score:1,date:1700000000000}])]),'mixed');
+  assert.equal(study([{...initial,wrong:1}]),'unknown');
+});
+
 test('only requested fields are returned, in outline order, for each scope and filter', async () => {
   const c = fixture(), q = new Queries();
   const ids = async args => (await q.run(c,{root:'doc',fields:['id'],...args})).rows.map(x => x.id);

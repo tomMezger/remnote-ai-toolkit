@@ -222,7 +222,15 @@ async function doInsert(channel:Channel, j:Journal) {
   j.after[0].ids.splice(item.index,0,response.created);
   j.confirmed = 1;
   persist(j);
-  const newTree = await inspect(channel,item.id);
+  let newTree = await inspect(channel,item.id);
+  // Card generation can finish after the SDK acknowledges the new Rem.
+  // Re-read that same ID only. Never replay a creation or a mutation.
+  const wanted = entry.kind === 'both' ? 2 : ['card','multiline'].includes(entry.kind) ? 1 : 0;
+  for (const delay of [100,250,500,1000,2000]) {
+    if (newTree.one(item.id).cards!.length >= wanted) break;
+    await new Promise(resolve => setTimeout(resolve,delay));
+    newTree = await inspect(channel,item.id);
+  }
   item.added = stamps(newTree,[item.id],[],[]);
   persist(j);
   checkInserted(newTree,item.id,entry);

@@ -82,6 +82,7 @@ export class Queries {
       const order = check ? audit(tree,row,args.groups) : undefined;
       if (view === 'issues' && !['change','skipped'].includes(order!.state)) continue;
       const values: Record<string,unknown> = {};
+      if (row.partialText && fields.some(f => f === 'text' || f === 'back' || f === 'tags')) values.partialText = true;
       for (const field of fields) {
         switch (field) {
           case 'cards': case 'history':

@@ -26,8 +26,10 @@ function notebook() {
       async setParent(to,index) {
         moves.push([id,to,index]);
         const from = rows.get(this.parent).direct;
-        from.splice(from.indexOf(id),1);
-        rows.get(to).direct.splice(index,0,id);
+        const dest = rows.get(to).direct;
+        const old = from.indexOf(id);
+        from.splice(old,1);
+        dest.splice(index - Number(from === dest && old < index),0,id);
         this.parent = to;
       },
       async setText(value) { this.text = value; },
@@ -103,6 +105,15 @@ test('missing descendants, duplicate children and failed SDK reads never produce
   await assert.rejects(read(plugin,spec),/Inconsistent/);
   q.hasPowerup = async () => { throw new Error('SDK offline'); };
   await assert.rejects(read(plugin,{...spec,scope:'self',id:'q'}),/SDK offline/);
+});
+
+test('downward moves target the pre-removal gap, including after the last sibling',async () => {
+  const {plugin,add,moves,q} = notebook();
+  for (const id of ['one','two','three']) add(id,'q');
+  await move(plugin,{step:{id:'one',from:'q',to:'q',old:0,index:2},
+    expected:[{parent:'q',ids:['one','two','three']}]},ready);
+  assert.deepEqual(moves,[['one','q',3]]);
+  assert.deepEqual(q.direct,['two','three','one']);
 });
 
 test('moving an existing branch checks current order and the guard before setParent',async () => {

@@ -56,10 +56,26 @@ export async function read(plugin: RNPlugin, spec: ReadSpec): Promise<{rows: Row
     groups.get(rem.parent)!.add(rem._id);
   }
 
-  const render = async (value?: RichTextInterface) => {
+  const partial = new Set<string>();
+  const render = async (id:string, value?: RichTextInterface) => {
     if (!value?.length) return '';
-    if (value.every(v => typeof v === 'string')) return value.join('');
-    return plugin.richText.toMarkdown(value);
+    // Text, styling and LaTeX can be read locally. In particular older styling
+    // attributes may fail validation if passed back through toMarkdown.
+    const simple = value.map(v => {
+      if (typeof v === 'string') return v;
+      if (v?.i === 'm' && typeof v.text === 'string') return v.text;
+      if (v?.i === 'x' && typeof v.text === 'string') {
+        const delimiter = v.block ? '$$' : '$';
+        return delimiter + v.text + delimiter;
+      }
+      return null;
+    });
+    if (!simple.includes(null)) return simple.join('');
+    try { return await plugin.richText.toMarkdown(value); }
+    catch {
+      partial.add(id);
+      return simple.map(s => s ?? '[unsupported rich text]').join('');
+    }
   };
   const tags = new Map<string, Promise<Markers['tags'][number]>>();
   async function markers(rem: PluginRem): Promise<Markers> {
@@ -70,7 +86,7 @@ export async function read(plugin: RNPlugin, spec: ReadSpec): Promise<{rows: Row
     return {item, extra, list, disabled, autoSort, multipleChoice, typeAnswer,
       tags: await Promise.all(tagRems.map(tag => {
         if (!tags.has(tag._id)) tags.set(tag._id, (async () => ({
-          id: tag._id, name: await render(tag.text), powerup: await tag.isPowerup()
+          id: tag._id, name: await render(tag._id,tag.text), powerup: await tag.isPowerup()
         }))());
         return tags.get(tag._id)!;
       }))
@@ -79,7 +95,7 @@ export async function read(plugin: RNPlugin, spec: ReadSpec): Promise<{rows: Row
   const rows = await mapLimited(items, 10, async (rem): Promise<Row> => {
     const check = spec.scope === 'tree' || (spec.scope === 'children' && rem === root);
     const [text, back, marks, cards, childIds, document, direction, signature] = await Promise.all([
-      render(rem.text), rem.backText ? render(rem.backText) : undefined,
+      render(rem._id,rem.text), rem.backText ? render(rem._id,rem.backText) : undefined,
       spec.marks ? markers(rem) : undefined,
       spec.cards ? rem.getCards().then(cards => Promise.all(cards.map(c => cardData(c,spec.full)))) : undefined,
       children(rem).then(rs => rs.map(r => r._id)),
@@ -94,6 +110,7 @@ export async function read(plugin: RNPlugin, spec: ReadSpec): Promise<{rows: Row
       }
     }
     return {id: rem._id, parent: rem.parent, type: rem.type, text, back, marks, cards,
+      partialText:partial.has(rem._id) || marks?.tags.some(t => partial.has(t.id)) || undefined,
       children: childIds, document, direction, signature};
   });
   return {rows};

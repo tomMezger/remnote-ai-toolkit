@@ -19,12 +19,16 @@ async function settle(plugin: RNPlugin, groups: Group[]) {
   throw new Error('SDK returned a different order. Check the receipt before doing anything else.');
 }
 
+// setParent addresses a gap in the current siblings, before removal. Our plans
+// address the final index. A downward move within one parent skips its own slot.
+const gap = (old:number, index:number) => index + Number(old >= 0 && old < index);
+
 export async function move(plugin: RNPlugin, {step, expected}: MovePacket, guard: () => void) {
   const rem = await one(plugin, step.id);
   if (rem.parent !== step.from || !await matches(plugin,expected)) throw new Error('Stale move. Read the current order.');
   change(expected, step);
   guard();
-  await rem.setParent(step.to, step.index);
+  await rem.setParent(step.to, gap(step.from === step.to ? step.old : -1, step.index));
   await settle(plugin,expected);
   return {moved:step.id};
 }
@@ -85,7 +89,7 @@ export async function insert(plugin: RNPlugin, {entry, expected, index, operatio
     throw new Error('Concurrent edit during insertion. Inspect the draft.');
   }
   guard();
-  if (added[index] !== rem._id) await rem.setParent(expected.parent, index);
+  if (added[index] !== rem._id) await rem.setParent(expected.parent, gap(added.indexOf(rem._id),index));
   expected.ids.splice(index,0,rem._id);
   await settle(plugin,[expected]);
   if (entry.kind === 'answer' || entry.kind === 'detail') {
@@ -99,7 +103,12 @@ export async function insert(plugin: RNPlugin, {entry, expected, index, operatio
         guard();
         const child = await draft(plugin, rem._id, operation, ids);
         guard();
-        await child.setParent(rem._id,ids.length);
+        const order = await list(plugin,rem._id);
+        if (!order.includes(child._id) || !same(order.filter(id => id !== child._id),ids)) {
+          throw new Error('Concurrent edit during answer insertion.');
+        }
+        guard();
+        if (order[ids.length] !== child._id) await child.setParent(rem._id,order.length);
         ids.push(child._id);
         await settle(plugin,[{parent:rem._id,ids}]);
         await fillLine(plugin,child,answer.text,!!answer.detail,guard);

@@ -21,11 +21,26 @@ async function execute(plugin: RNPlugin, packet: Packet, guard: () => void): Pro
     case 'move': return move(plugin, packet, guard);
     case 'insert': return insert(plugin, packet, guard);
     case 'ping': return {version: VERSION, environment: /Electron/i.test(navigator.userAgent) ? 'desktop' : 'web'};
+    case 'reload':
+      if (window.self === window.top || location.origin !== 'http://localhost:' + PORT) {
+        throw new Error('Toggle the plugin off and on in RemNote instead.');
+      }
+      guard();
+      setTimeout(() => location.reload(),120);
+      return {reloading:true};
     default: throw new Error('Unsupported request. Check the bridge version.');
   }
 }
 
 let end: (() => void) | undefined;
+
+// The built-in Document power-up is a stable Rem in this knowledge base.
+// Its ID identifies receipts without requiring the separate KnowledgeBaseInfo scope.
+async function identity(plugin: RNPlugin) {
+  const document = await plugin.powerup.getPowerupByCode('o');
+  if (!document?._id) throw new Error('Document power-up unavailable. Open your knowledge base and reload.');
+  return document._id;
+}
 
 async function activate(plugin: RNPlugin) {
   end?.();
@@ -37,8 +52,7 @@ async function activate(plugin: RNPlugin) {
   let active = false;
   let lastCode = '';
   let key = await plugin.storage.getLocal<string>(storageKey);
-  const kb = (await plugin.kb.getCurrentKnowledgeBaseData())._id;
-  if (!kb) throw new Error('Open a knowledge base before pairing.');
+  const kb = await identity(plugin);
   const notify = () => plugin.app.toast('RemNote AI Toolkit · ' + state);
 
   end = () => { stopped = true; clearTimeout(timer); socket?.close(); };
@@ -113,7 +127,7 @@ async function activate(plugin: RNPlugin) {
         if (!verified || msg.type !== 'call' || active) return ws.close();
         active = true;
         try {
-          if ((await plugin.kb.getCurrentKnowledgeBaseData())._id !== kb) throw new Error('Knowledge base changed.');
+          if (await identity(plugin) !== kb) throw new Error('Knowledge base changed.');
           guard();
           const value = await execute(plugin, msg.packet, guard);
           send({type:'result', id:msg.id, value});

@@ -31,6 +31,7 @@ export type Row = {
   type: number;
   text: string;
   back?: string;
+  partialText?: boolean;
   marks?: Markers;
   cards?: Flashcard[];
   signature?: string;
@@ -46,6 +47,6 @@ export type ReadSpec = {
 };
 export type MovePacket = {kind:'move'; step:Step; expected:Group[]};
 export type InsertPacket = {kind:'insert'; entry:Entry; expected:Group; index:number; operation:string};
-export type Packet = {kind: 'read'; spec: ReadSpec} | {kind: 'ping'} | MovePacket | InsertPacket;
-export type Reply = {rows: Row[]} | {version: string; environment: string} | {moved:string} | {created:string};
+export type Packet = {kind: 'read'; spec: ReadSpec} | {kind: 'ping' | 'reload'} | MovePacket | InsertPacket;
+export type Reply = {rows: Row[]} | {version: string; environment: string} | {moved:string} | {created:string} | {reloading:true};
 export type Channel = {kb: string; call: (packet: Packet) => Promise<Reply>};

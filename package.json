@@ -15,7 +15,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "tsc --noEmit",
-    "test": "npm run check && npm run build && node --test test/*.test.mjs",
+    "test": "tsc --noEmit false --outDir build/modules && node scripts/build.mjs && node --test test/*.test.mjs",
     "start": "node dist/toolkit.mjs serve"
   },
   "dependencies": {

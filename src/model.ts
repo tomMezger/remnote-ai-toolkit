@@ -1,3 +1,6 @@
+import type { Entry } from './input.js';
+import type { Group, Step } from './order.js';
+
 export const VERSION = '1.0.0';
 export const PORT = 29161;
 export type Flashcard = {
@@ -8,6 +11,7 @@ export type Flashcard = {
   last?: number;
   next?: number;
   wrong?: number;
+  historyHash?: string;
   history?: {date: number; score: number; scheduled?: number; isCram?: boolean; responseTime?: number}[];
 };
 export type Markers = {
@@ -40,6 +44,8 @@ export type ReadSpec = {
   marks: boolean;
   full: boolean;
 };
-export type Packet = {kind: 'read'; spec: ReadSpec} | {kind: 'ping'};
-export type Reply = {rows: Row[]} | {version: string; environment: string};
+export type MovePacket = {kind:'move'; step:Step; expected:Group[]};
+export type InsertPacket = {kind:'insert'; entry:Entry; expected:Group; index:number; operation:string};
+export type Packet = {kind: 'read'; spec: ReadSpec} | {kind: 'ping'} | MovePacket | InsertPacket;
+export type Reply = {rows: Row[]} | {version: string; environment: string} | {moved:string} | {created:string};
 export type Channel = {kb: string; call: (packet: Packet) => Promise<Reply>};

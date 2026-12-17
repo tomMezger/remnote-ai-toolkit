@@ -4,6 +4,9 @@ import { WebSocketServer } from 'ws';
 import { Link } from './link.js';
 import { PORT, VERSION } from './model.js';
 import { equal, settings } from './local.js';
+import { Queries } from './query.js';
+import { preview, apply, undo, verify } from './plans.js';
+import { actionInput, queryInput, receiptInput, verifyInput, undoInput } from './input.js';
 
 const hosts = new Set(['localhost:' + PORT, '127.0.0.1:' + PORT, '[::1]:' + PORT]);
 const sources = new Set([...Array.from(hosts, h => 'http://' + h), 'null']);
@@ -23,16 +26,21 @@ async function body(req: IncomingMessage) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-export function start() {
+export function start(port = PORT) {
   const auth = 'Bearer ' + settings(true).token;
   const link = new Link();
+  const queries = new Queries();
   let busy = false;
+  const requests = {assets:0, options:0, manifest:0, script:0, socket:0, rejectedSocket:0};
   const sockets = new WebSocketServer({noServer:true, maxPayload:64 * 1024 * 1024, perMessageDeflate:false});
   const servers = ['127.0.0.1','::1'].map(ip => {
     const server = createServer(async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      const path = req.url?.split('?')[0] ?? '';
+      // Some builds add a separator even when the development URL ends in a slash.
+      const path = (req.url?.split('?')[0] ?? '').replace(/^\/{2,}/, '/');
+      if (req.method === 'OPTIONS') requests.options++;
+      if (req.method === 'GET' || req.method === 'HEAD') requests.assets++;
       function end(status: number, msg: string) { res.statusCode = status; res.end(msg); }
       if (!hosts.has(req.headers.host || '')) return end(403, 'Invalid host');
       const type = assets.get(path);
@@ -40,8 +48,11 @@ export function start() {
         // Only the public, immutable plugin assets have cross-origin access.
         res.setHeader('Access-Control-Allow-Origin','*');
         res.setHeader('Access-Control-Allow-Headers','baggage, sentry-trace, content-type');
+        res.setHeader('Access-Control-Allow-Private-Network','true');
         res.setHeader('Access-Control-Allow-Methods','GET, HEAD, OPTIONS');
         if (req.method === 'OPTIONS') return end(204, '');
+        if (path === '/manifest.json') requests.manifest++;
+        if (path.endsWith('.js')) requests.script++;
         res.setHeader('Content-Type', type + '; charset=utf-8');
         try { res.end(await readFile(new URL('./plugin' + path, import.meta.url))); }
         catch { end(404,'Plugin file not found.'); }
@@ -58,25 +69,39 @@ export function start() {
         const {method, args} = await body(req);
         if (method === 'status') {
           const state = link.status();
-          return end(200, JSON.stringify({version:VERSION, ...state, busy,
-            plugin:state.connected && !busy ? await link.channel().call({kind:'ping'}) : undefined}));
+          const wasBusy = busy;
+          if (state.connected && !wasBusy) busy = locked = true;
+          return end(200, JSON.stringify({version:VERSION, ...state, busy:wasBusy, requests,
+            plugin:locked ? await link.channel().call({kind:'ping'}) : undefined}));
         }
         if (method === 'pair' && typeof args?.code === 'string') return end(200, JSON.stringify(link.pair(args.code)));
         if (busy) throw new Error('Another operation is in progress. Try again after checking status.');
         busy = locked = true;
         const channel = link.channel();
-        if (method !== 'inspect' || typeof args.id !== 'string') throw new Error('Unknown command.');
-        const data = await channel.call({kind:'read',spec:{
-          id:args.id, scope:args.scope === 'children' || args.scope === 'tree' ? args.scope : 'self',
-          cards:true, marks:true, full:true
-        }});
+        let data;
+        switch (method) {
+          case 'query': data = await queries.run(channel,queryInput.parse(args)); break;
+          case 'preview': data = await preview(channel,actionInput.parse(args)); break;
+          case 'apply': data = await apply(channel,receiptInput.parse(args).plan); break;
+          case 'verify': {
+            const {plan,verbose} = verifyInput.parse(args);
+            data = await verify(channel,plan,verbose); break;
+          }
+          case 'undo': {
+            const {plan,park} = undoInput.parse(args);
+            data = await undo(channel,plan,park); break;
+          }
+          default: throw new Error('Unknown command.');
+        }
         end(200, JSON.stringify(data));
       } catch (e) {
         end(400, JSON.stringify({error:e instanceof Error ? e.message : 'Toolkit request failed.'}));
       } finally { if (locked) busy = false; }
     });
     server.on('upgrade', (req, socket, head) => {
+      requests.socket++;
       if (!hosts.has(req.headers.host ?? '') || !sources.has(req.headers.origin ?? '') || req.url !== '/plugin') {
+        requests.rejectedSocket++;
         return socket.destroy();
       }
       sockets.handleUpgrade(req, socket, head, ws => link.attach(ws));
@@ -86,8 +111,8 @@ export function start() {
       console.error('Cannot open loopback port ' + PORT + ': ' + e.code);
       process.exit(1);
     });
-    server.listen(PORT, ip, () => {
-      if (ip === '127.0.0.1') console.error('RemNote AI Toolkit · http://localhost:' + PORT + '/');
+    server.listen(port, ip, () => {
+      if (port && ip === '127.0.0.1') console.error('RemNote AI Toolkit · http://localhost:' + port + '/');
     });
     return server;
   });

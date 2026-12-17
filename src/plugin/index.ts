@@ -1,6 +1,7 @@
 import { declareIndexPlugin, type RNPlugin } from '@remnote/plugin-sdk';
 import { PORT, VERSION, type Packet, type Reply } from '../model.js';
 import { read } from './read.js';
+import { move, insert } from './write.js';
 
 const storageKey = 'local-bridge-v1';
 const encode = (s: string) => new TextEncoder().encode(s);
@@ -14,9 +15,11 @@ async function proof(secret: string, text: string) {
   return hex(await crypto.subtle.sign('HMAC', key, encode(text)));
 }
 
-async function execute(plugin: RNPlugin, packet: Packet): Promise<Reply> {
+async function execute(plugin: RNPlugin, packet: Packet, guard: () => void): Promise<Reply> {
   switch (packet.kind) {
     case 'read': return read(plugin, packet.spec);
+    case 'move': return move(plugin, packet, guard);
+    case 'insert': return insert(plugin, packet, guard);
     case 'ping': return {version: VERSION, environment: /Electron/i.test(navigator.userAgent) ? 'desktop' : 'web'};
     default: throw new Error('Unsupported request. Check the bridge version.');
   }
@@ -31,6 +34,7 @@ async function activate(plugin: RNPlugin) {
   let socket: WebSocket | undefined;
   let timer: ReturnType<typeof setTimeout>;
   let state = 'Waiting for the local bridge';
+  let active = false;
   let lastCode = '';
   let key = await plugin.storage.getLocal<string>(storageKey);
   const kb = (await plugin.kb.getCurrentKnowledgeBaseData())._id;
@@ -51,6 +55,7 @@ async function activate(plugin: RNPlugin) {
 
   function connect() {
     if (stopped) return;
+    if (active) { timer = setTimeout(connect,1000); return; }
     const ws = new WebSocket('ws://localhost:' + PORT + '/plugin');
     socket = ws;
     const send = (data: unknown) => ws.send(JSON.stringify(data));
@@ -58,7 +63,10 @@ async function activate(plugin: RNPlugin) {
     const secret = key ?? random();
     let verified = false;
     let challenge = '';
-    let active = false;
+    let accepted = false;
+    const guard = () => {
+      if (stopped || ws !== socket || ws.readyState !== WebSocket.OPEN) throw new Error('Connection closed.');
+    };
     ws.onclose = () => {
       if (stopped || ws !== socket) return;
       state = 'Disconnected. Start the bridge and check the connection.';
@@ -85,16 +93,20 @@ async function activate(plugin: RNPlugin) {
           state = 'Pairing not recognized. Run “Show new pairing code” in RemNote.';
           return;
         }
-        if (!verified && msg.type === 'accept' && challenge &&
+        if (!accepted && msg.type === 'accept' && challenge &&
             msg.proof === await proof(secret, 'host:' + challenge)) {
+          accepted = true;
+          send({type:'ready', kb:await hash(kb), version:VERSION});
+          return;
+        }
+        if (!verified && accepted && msg.type === 'connected') {
+          verified = true;
+          delay = 1000;
+          state = 'Connected · ' + VERSION;
           if (!key) {
             await plugin.storage.setLocal(storageKey, secret);
             key = secret;
           }
-          verified = true;
-          delay = 1000;
-          state = 'Connected · ' + VERSION;
-          send({type:'ready', kb:await hash(kb), version:VERSION});
           if (lastCode) { lastCode = ''; await notify(); }
           return;
         }
@@ -102,7 +114,8 @@ async function activate(plugin: RNPlugin) {
         active = true;
         try {
           if ((await plugin.kb.getCurrentKnowledgeBaseData())._id !== kb) throw new Error('Knowledge base changed.');
-          const value = await execute(plugin, msg.packet);
+          guard();
+          const value = await execute(plugin, msg.packet, guard);
           send({type:'result', id:msg.id, value});
         } catch (error) {
           send({type:'result', id:msg.id, error:error instanceof Error ? error.message : 'RemNote call failed.'});

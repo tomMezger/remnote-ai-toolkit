@@ -15,10 +15,11 @@ export async function children(rem: PluginRem): Promise<PluginRem[]> {
   return rows;
 }
 
-function cardData(card: Card): Flashcard {
+async function cardData(card: Card, full:boolean): Promise<Flashcard> {
   return {
     id: card._id, remId: card.remId, type: card.type, createdAt: card.createdAt,
     next: card.nextRepetitionTime, last: card.lastRepetitionTime, wrong: card.timesWrongInRow,
+    historyHash: full ? await hash([card.repetitionHistory]) : undefined,
     history: card.repetitionHistory?.map(({date, score, responseTime, scheduled, isCram}) =>
       ({date, score, responseTime, scheduled, isCram}))
   };
@@ -80,8 +81,8 @@ export async function read(plugin: RNPlugin, spec: ReadSpec): Promise<{rows: Row
     const [text, back, marks, cards, childIds, document, direction, signature] = await Promise.all([
       render(rem.text), rem.backText ? render(rem.backText) : undefined,
       spec.marks ? markers(rem) : undefined,
-      spec.cards ? rem.getCards().then(cards => cards.map(cardData)) : undefined,
-      check ? children(rem).then(rs => rs.map(r => r._id)) : rem.children ?? [],
+      spec.cards ? rem.getCards().then(cards => Promise.all(cards.map(c => cardData(c,spec.full)))) : undefined,
+      children(rem).then(rs => rs.map(r => r._id)),
       spec.full ? rem.isDocument() : undefined,
       spec.full ? rem.getPracticeDirection() : undefined,
       spec.full ? hash([rem.type, rem.text, rem.backText]) : undefined

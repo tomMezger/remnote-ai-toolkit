@@ -10,6 +10,7 @@ const valid = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{6
 // One active session prevents a second tab or knowledge base from stealing a write.
 export class Link {
   private offers = new Map<string, Pending>();
+  private reserved?: WebSocket;
   private live?: {ws: WebSocket; channel: Channel; request?: Request};
   private versionMismatch = false;
 
@@ -26,7 +27,7 @@ export class Link {
 
   pair(code: string) {
     const offer = this.offers.get(code.toUpperCase());
-    if (!offer || this.live) throw new Error('Open the plugin and use its current pairing code with no other active session.');
+    if (!offer || this.live || this.reserved) throw new Error('Open the plugin and use its current pairing code with no other active session.');
     offer.accept();
     return {accepted:true};
   }
@@ -37,6 +38,7 @@ export class Link {
     const close = () => ws.terminate();
     const timeout = setTimeout(close, 300_000);
     let code: string | undefined;
+    let newPeer: string | undefined;
     let phase = 'start';
     let alive = true;
     const heartbeat = setInterval(() => {
@@ -49,6 +51,7 @@ export class Link {
     ws.on('close', () => {
       clearTimeout(timeout);
       clearInterval(heartbeat);
+      if (this.reserved === ws) this.reserved = undefined;
       if (code && this.offers.get(code)?.ws === ws) this.offers.delete(code);
       if (this.live?.ws === ws) {
         this.live.request?.reject(new Error('Plugin disconnected. Check the journal before retrying a change.'));
@@ -62,6 +65,8 @@ export class Link {
           const proof = (key: string, role: string) =>
             createHmac('sha256', key).update(role + ':' + challenge + ':' + m.nonce).digest('hex');
           const approve = (key: string) => {
+            if (this.live || this.reserved) return close();
+            this.reserved = ws;
             phase = 'accepted';
             if (code) this.offers.delete(code);
             send({type:'accept', proof:proof(key,'host')});
@@ -70,7 +75,7 @@ export class Link {
             phase = 'pending';
             code = createHash('sha256').update('pair:' + m.secret).digest('hex').slice(0,8).toUpperCase();
             if (this.offers.has(code)) return close();
-            this.offers.set(code, {ws, accept:() => { pin(m.secret); approve(m.secret); }});
+            this.offers.set(code, {ws, accept:() => { newPeer = m.secret; approve(m.secret); }});
             return;
           }
           if (m.type === 'auth') {
@@ -81,12 +86,15 @@ export class Link {
           }
         }
         if (phase === 'accepted' && m.type === 'ready' && valid(m.kb)) {
-          if (this.live) return close();
+          if (this.live || this.reserved !== ws) return close();
           this.versionMismatch = m.version !== VERSION;
           if (this.versionMismatch) return close();
+          if (newPeer) pin(newPeer);
+          this.reserved = undefined;
           clearTimeout(timeout);
           phase = 'ready';
           this.live = {ws, channel:{kb:m.kb, call: packet => this.call(ws, packet)}};
+          send({type:'connected'});
           return;
         }
         if (phase === 'ready' && m.type === 'result' && this.live?.ws === ws) {

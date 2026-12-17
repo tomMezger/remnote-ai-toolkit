@@ -8,7 +8,8 @@ for (const name of ['index.html', 'manifest.json', 'README.md']) {
 }
 const common = {
   bundle: true, target: 'es2022', metafile: true, legalComments: 'inline',
-  define: {'process.env.NODE_ENV': '"production"'},
+  define: {'process.env.NODE_ENV': '"production"',
+    'process.env.WS_NO_BUFFER_UTIL':'"1"', 'process.env.WS_NO_UTF_8_VALIDATE':'"1"'},
 };
 const plugin = await build({
   ...common, entryPoints: ['src/plugin/index.ts'], format: 'esm', platform: 'browser',

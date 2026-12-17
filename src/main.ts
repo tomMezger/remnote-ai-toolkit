@@ -64,9 +64,13 @@ try {
     if (method === 'query' && process.argv.includes('--all')) {
       while (result.cursor) {
         const next = await request('query',{cursor:result.cursor, limit:args.limit});
+        if (next.offset !== result.offset! + result.rows!.length || next.total !== result.total || !next.rows?.length) {
+          throw new Error('Inconsistent query pages. Repeat the initial query.');
+        }
         result.rows!.push(...next.rows!);
         result.cursor = next.cursor;
       }
+      if (result.offset! + result.rows!.length !== result.total) throw new Error('Incomplete query result.');
     }
     console.log(JSON.stringify(result));
   }

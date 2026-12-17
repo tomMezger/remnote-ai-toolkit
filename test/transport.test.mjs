@@ -130,8 +130,19 @@ test('the bridge pins a compatible peer only after approval and reconnects with 
   const {ws,proof} = await hello(open,secret,'auth');
   await ready(ws,proof);
   assert.equal((await next(ws)).type,'connected');
+  for (const count of [2,3]) {
+    const request = rpc('query',{root:'doc',view:'rows',fields:['id']});
+    const {id} = await next(ws);
+    send(ws,{type:'rows',id,offset:0,rows:[{id:'doc',children:['line']}]});
+    send(ws,{type:'rows',id,offset:1,rows:[{id:'line',parent:'doc',children:[]}]});
+    send(ws,{type:'result',id,count});
+    const response = await request;
+    if (count === 2) assert.deepEqual(response.body.rows,[{id:'doc'},{id:'line'}]);
+    else assert.match(response.body.error,/Incomplete read/);
+  }
   const pending = rpc('query',{root:'doc'});
-  assert.equal((await next(ws)).packet.kind,'read');
-  ws.terminate();
+  const call = await next(ws);
+  assert.equal(call.packet.kind,'read');
+  send(ws,{type:'rows',id:call.id,offset:1,rows:[{id:'missing'}]});
   assert.match((await pending).body.error,/disconnected/);
 });

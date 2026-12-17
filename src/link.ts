@@ -1,10 +1,10 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { equal, pin, random, settings } from './local.js';
-import { VERSION, type Channel, type Packet, type Reply } from './model.js';
+import { VERSION, type Channel, type Packet, type Reply, type Row } from './model.js';
 
 type Pending = {ws: WebSocket; accept: () => void};
-type Request = {id: string; resolve: (value: Reply) => void; reject: (error: Error) => void};
+type Request = {id: string; rows?: Row[]; resolve: (value: Reply) => void; reject: (error: Error) => void};
 const valid = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
 
 // One active session prevents a second tab or knowledge base from stealing a write.
@@ -97,12 +97,21 @@ export class Link {
           send({type:'connected'});
           return;
         }
-        if (phase === 'ready' && m.type === 'result' && this.live?.ws === ws) {
+        if (phase === 'ready' && this.live?.ws === ws) {
           const req = this.live.request;
           if (!req || req.id !== m.id) return close();
+          if (m.type === 'rows') {
+            if (!req.rows || m.offset !== req.rows.length || !Array.isArray(m.rows) || !m.rows.length) return close();
+            for (const row of m.rows) req.rows.push(row);
+            return;
+          }
+          if (m.type !== 'result') return close();
           this.live.request = undefined;
           if (m.error) req.reject(new Error(String(m.error).slice(0,500)));
-          else req.resolve(m.value);
+          else if (req.rows?.length || m.count !== undefined) {
+            if (!req.rows || m.count !== req.rows.length) req.reject(new Error('Incomplete read. Retry the query.'));
+            else req.resolve({rows:req.rows});
+          } else req.resolve(m.value);
           return;
         }
         close();
@@ -120,6 +129,7 @@ export class Link {
       const id = randomUUID();
       const timer = setTimeout(() => ws.terminate(), 180_000);
       session.request = {
+        rows:packet.kind === 'read' ? [] : undefined,
         id, resolve: value => {clearTimeout(timer); resolve(value);},
         reject: error => {clearTimeout(timer); reject(error);}
       };

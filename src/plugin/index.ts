@@ -130,7 +130,19 @@ async function activate(plugin: RNPlugin) {
           if (await identity(plugin) !== kb) throw new Error('Knowledge base changed.');
           guard();
           const value = await execute(plugin, msg.packet, guard);
-          send({type:'result', id:msg.id, value});
+          // Avoid a single huge WebSocket frame on long outlines. The host
+          // checks offsets and the final count before exposing any rows.
+          if ('rows' in value && value.rows.length > 128) {
+            for (let offset=0;offset<value.rows.length;offset+=128) {
+              while (ws.bufferedAmount > 2 * 1024 * 1024) {
+                guard();
+                await new Promise(resolve => setTimeout(resolve,10));
+              }
+              guard();
+              send({type:'rows',id:msg.id,offset,rows:value.rows.slice(offset,offset+128)});
+            }
+            send({type:'result',id:msg.id,count:value.rows.length});
+          } else send({type:'result', id:msg.id, value});
         } catch (error) {
           send({type:'result', id:msg.id, error:error instanceof Error ? error.message : 'RemNote call failed.'});
         } finally { active = false; }

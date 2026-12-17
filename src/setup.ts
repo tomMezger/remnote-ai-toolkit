@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { PORT, VERSION } from './model.js';
 
 export type Response = {
-  rows?:unknown[]; cursor?:string|null; total?:number; html?:string;
+  rows?:unknown[]; cursor?:string|null; total?:number; offset?:number; html?:string;
   version?:string; connected?:boolean; busy?:boolean; pending?:number;
   versionMismatch?:boolean; plugin?:{environment:string;version:string};
 };

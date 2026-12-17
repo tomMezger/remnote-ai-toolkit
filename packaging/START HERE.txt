@@ -1,0 +1,60 @@
+RemNote AI Toolkit
+Unofficial local companion for RemNote
+=======================================
+
+Extract the entire ZIP into its own folder before you start. Keep this folder
+on your own computer. The bridge only listens on this computer.
+
+Windows x64
+-----------
+1. Double-click Toolkit.cmd. Leave it open for setup.
+2. In RemNote Desktop, open Settings > Plugins > Build.
+   Choose Develop from localhost and enter http://localhost:29161/
+   Select Develop. Review the permissions to read, create and modify Rems.
+3. Enter the short code shown in RemNote into the toolkit window.
+   If you missed the code, look for "RemNote AI Toolkit: Connection"
+   in the RemNote command menu. Pair only your own installation.
+4. Type C to show the MCP settings for this folder.
+   Press Enter to leave the bridge running after setup.
+5. Ask your assistant to run rn_status before using real notes.
+
+For a quick look without RemNote or an AI account, open Sample.html.
+It uses fictional notes. Nothing you do there can change your knowledge base.
+
+Leave the bridge running while you use the plugin. Start bridge.cmd will
+start it again without pairing a second time. For automatic startup, put
+a shortcut to Start bridge.cmd in your Windows Startup folder. Start the
+bridge before opening RemNote. If needed, reload RemNote.
+
+Portable package
+----------------
+Install Node.js 22.16 or later from nodejs.org. In this folder, run
+node toolkit.mjs setup
+Then follow steps 2 to 5 above. Use node toolkit.mjs start to start again.
+
+Privacy and safe use
+--------------------
+The plugin can read, create and modify notes. An assistant with write
+access can make real changes. To start with read-only tools, add the
+argument --read-only immediately after mcp in your assistant settings.
+Review a preview before authorizing an edit. Keep the plan ID. If an
+operation stops, verify the plan before doing anything else.
+
+The toolkit has no cloud service. Your AI provider can receive information
+that your assistant reads. Keep local reports, receipts and client.json
+private. Use a trusted computer and do not share the pairing code.
+
+Update or remove
+----------------
+Wait for any operation to finish. Choose S in Toolkit.cmd to stop the bridge
+or run node toolkit.mjs stop. Extract an update into a fresh folder. Update
+your MCP and Startup paths if needed. Start the new bridge, then reload
+RemNote. Keep the old folder until rn_status confirms the new connection.
+
+To remove, first disable the plugin in RemNote and remove the MCP entry
+and any Startup shortcut you created. Stop the bridge and delete the
+extracted folder. Only when you no longer need to verify or undo changes,
+remove .remnote-ai-toolkit from your home folder. Reports are separate.
+
+Full instructions, examples and limitations
+https://github.com/tomMezger/remnote-ai-toolkit

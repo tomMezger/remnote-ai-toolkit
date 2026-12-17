@@ -1,0 +1,116 @@
+import { declareIndexPlugin, type RNPlugin } from '@remnote/plugin-sdk';
+import { PORT, VERSION, type Packet, type Reply } from '../model.js';
+import { read } from './read.js';
+
+const storageKey = 'local-bridge-v1';
+const encode = (s: string) => new TextEncoder().encode(s);
+const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b), v => v.toString(16).padStart(2, '0')).join('');
+const random = () => hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
+const hash = async (text: string) => hex(await crypto.subtle.digest('SHA-256', encode(text)));
+
+async function proof(secret: string, text: string) {
+  const key = await crypto.subtle.importKey('raw', encode(secret),
+    {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', key, encode(text)));
+}
+
+async function execute(plugin: RNPlugin, packet: Packet): Promise<Reply> {
+  switch (packet.kind) {
+    case 'read': return read(plugin, packet.spec);
+    case 'ping': return {version: VERSION, environment: /Electron/i.test(navigator.userAgent) ? 'desktop' : 'web'};
+    default: throw new Error('Unsupported request. Check the bridge version.');
+  }
+}
+
+let end: (() => void) | undefined;
+
+async function activate(plugin: RNPlugin) {
+  end?.();
+  let stopped = false;
+  let delay = 1000;
+  let socket: WebSocket | undefined;
+  let timer: ReturnType<typeof setTimeout>;
+  let state = 'Waiting for the local bridge';
+  let lastCode = '';
+  let key = await plugin.storage.getLocal<string>(storageKey);
+  const kb = (await plugin.kb.getCurrentKnowledgeBaseData())._id;
+  if (!kb) throw new Error('Open a knowledge base before pairing.');
+  const notify = () => plugin.app.toast('RemNote AI Toolkit · ' + state);
+
+  end = () => { stopped = true; clearTimeout(timer); socket?.close(); };
+  await plugin.app.registerCommand({id:'toolkit-connection', name:'RemNote AI Toolkit: Connection', action:notify});
+  await plugin.app.registerCommand({
+    id:'toolkit-repair', name:'RemNote AI Toolkit: Show new pairing code',
+    action: async () => {
+      key = undefined;
+      lastCode = '';
+      if (socket && socket.readyState < 2) socket.close();
+      else { clearTimeout(timer); connect(); }
+    }
+  });
+
+  function connect() {
+    if (stopped) return;
+    const ws = new WebSocket('ws://localhost:' + PORT + '/plugin');
+    socket = ws;
+    const send = (data: unknown) => ws.send(JSON.stringify(data));
+    const nonce = random();
+    const secret = key ?? random();
+    let verified = false;
+    let challenge = '';
+    let active = false;
+    ws.onclose = () => {
+      if (stopped || ws !== socket) return;
+      state = 'Disconnected. Start the bridge and check the connection.';
+      timer = setTimeout(connect, delay);
+      delay = Math.min(delay * 2, 15000);
+    };
+    ws.onmessage = async event => {
+      if (stopped || ws !== socket) return;
+      try {
+        const msg = JSON.parse(event.data);
+        if (!challenge && msg.type === 'hello' && /^[a-f0-9]{64}$/.test(msg.challenge)) {
+          challenge = msg.challenge + ':' + nonce;
+          if (!key) {
+            const code = (await hash('pair:' + secret)).slice(0, 8).toUpperCase();
+            state = 'Pairing code ' + code;
+            send({type:'offer', secret, nonce});
+            if (lastCode !== code) { lastCode = code; await notify(); }
+          } else {
+            send({type:'auth', nonce, proof:await proof(secret, 'plugin:' + challenge)});
+          }
+          return;
+        }
+        if (!verified && msg.type === 'unknown') {
+          state = 'Pairing not recognized. Run “Show new pairing code” in RemNote.';
+          return;
+        }
+        if (!verified && msg.type === 'accept' && challenge &&
+            msg.proof === await proof(secret, 'host:' + challenge)) {
+          if (!key) {
+            await plugin.storage.setLocal(storageKey, secret);
+            key = secret;
+          }
+          verified = true;
+          delay = 1000;
+          state = 'Connected · ' + VERSION;
+          send({type:'ready', kb:await hash(kb), version:VERSION});
+          if (lastCode) { lastCode = ''; await notify(); }
+          return;
+        }
+        if (!verified || msg.type !== 'call' || active) return ws.close();
+        active = true;
+        try {
+          if ((await plugin.kb.getCurrentKnowledgeBaseData())._id !== kb) throw new Error('Knowledge base changed.');
+          const value = await execute(plugin, msg.packet);
+          send({type:'result', id:msg.id, value});
+        } catch (error) {
+          send({type:'result', id:msg.id, error:error instanceof Error ? error.message : 'RemNote call failed.'});
+        } finally { active = false; }
+      } catch { ws.close(); }
+    };
+  }
+  connect();
+}
+
+declareIndexPlugin(activate, async () => end?.());

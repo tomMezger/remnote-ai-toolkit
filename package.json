@@ -1,0 +1,40 @@
+{
+  "name": "remnote-ai-toolkit",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "A local, unofficial RemNote plugin, MCP server and CLI for inspecting and organizing flashcards.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/tomMezger/remnote-ai-toolkit.git"
+  },
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "tsc --noEmit",
+    "test": "npm run check && npm run build && node --test test/*.test.mjs",
+    "start": "node dist/toolkit.mjs serve"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@remnote/plugin-sdk": "0.0.46",
+    "react": "17.0.2",
+    "react-dom": "17.0.2",
+    "ws": "8.23.3",
+    "zod": "4.6.7"
+  },
+  "overrides": {
+    "@remnote/plugin-sdk": {
+      "zod": "$zod"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/ws": "8.18.2",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  }
+}

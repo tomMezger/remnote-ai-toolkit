@@ -1,0 +1,22 @@
+{
+  "manifestVersion": 1,
+  "id": "remnote_ai_toolkit",
+  "name": "RemNote AI Toolkit",
+  "author": "RemNote AI Toolkit contributors",
+  "repoUrl": "https://github.com/tomMezger/remnote-ai-toolkit",
+  "version": {
+    "major": 1,
+    "minor": 0,
+    "patch": 0
+  },
+  "theme": [],
+  "enableOnMobile": false,
+  "description": "Unofficial local companion for reading, moving and inserting Rems. Requires the paired desktop bridge.",
+  "requestNative": false,
+  "requiredScopes": [
+    {
+      "type": "All",
+      "level": "ReadCreateModify"
+    }
+  ]
+}
